@@ -1,5 +1,5 @@
 use anyhow::{Result, bail, ensure};
-use chardetng::EncodingDetector;
+use chardetng::{EncodingDetector, Iso2022JpDetection, Utf8Detection};
 use encoding_rs::{BIG5, EUC_KR, Encoding, GBK, SHIFT_JIS, UTF_8};
 use unicode_normalization::UnicodeNormalization;
 
@@ -51,7 +51,7 @@ pub fn detect(raw: &[&[u8]], force: Option<Codec>) -> Result<Codec> {
     if valid.len() == 1 {
         return Ok(valid[0]);
     }
-    let mut detector = EncodingDetector::new();
+    let mut detector = EncodingDetector::new(Iso2022JpDetection::Deny);
     let mut evidence = std::collections::HashSet::new();
     for bytes in raw {
         for part in bytes.split(|b| *b == b'/') {
@@ -62,13 +62,14 @@ pub fn detect(raw: &[&[u8]], force: Option<Codec>) -> Result<Codec> {
         }
     }
     detector.feed(b"", true);
-    let (guess, confident) = detector.guess_assess(None, false);
+    // UTF-8은 앞서 확인했다. 중복을 뺀 근거가 충분하고 모든 이름을 읽을 수 있는 후보만 채택한다.
+    let guess = detector.guess(None, Utf8Detection::Deny);
     let count = evidence
         .iter()
         .flat_map(|s| s.iter())
         .filter(|b| !b.is_ascii())
         .count();
-    if confident && count >= 12 && valid.contains(&guess) {
+    if count >= 12 && valid.contains(&guess) {
         return Ok(guess);
     }
     for c in valid {

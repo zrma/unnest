@@ -11,7 +11,7 @@ description = "ZIP extractor with CJK filename detection and redundant folder re
 anyhow = "1"
 clap = { version = "4", features = ["derive"] }
 encoding_rs = "0.8"
-chardetng = "0.1.17"
+chardetng = "1.0.0"
 unicode-normalization = "0.1"
 tempfile = "3"
 rustix = { version = "1", features = ["fs"] }
