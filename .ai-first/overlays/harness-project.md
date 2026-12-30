@@ -1,6 +1,7 @@
 ## Project Overlay
 
 - `src/archive.rs`는 형식별 목록 조회와 스트림 해제를 담당한다.
+- `src/password.rs`는 터미널과 표준 입력에서 암호를 읽는다. 암호를 명령 인자나 로그에 기록하지 않는다. 암호화 검증은 `tests/encrypted.py`의 합성 샘플을 사용한다.
 - `src/names.rs`는 문자셋과 경로, `src/plan.rs`는 구조와 충돌, `src/main.rs`는 CLI와 쓰기를 담당한다.
 - `scripts/check.sh`로 계약과 Rust 검사를 실행한다. `tests/smoke.py`는 합성 샘플로 각 형식을 검증한다.
 - Linux x86_64에서는 `scripts/package.sh`로 정적 실행 파일을 빌드하고 실제 해제 테스트를 실행한다.

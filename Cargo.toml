@@ -1,6 +1,6 @@
 [package]
 name = "unnest"
-version = "0.3.0"
+version = "0.4.0"
 edition = "2024"
 publish = false
 license = "MIT"
@@ -8,8 +8,10 @@ repository = "https://github.com/zrma/unnest"
 description = "Archive extractor with CJK filename detection and redundant folder removal"
 
 [dependencies]
-rars = { version = "0.13.6", default-features = false }
-sevenz-rust2 = { version = "0.30", default-features = false, features = ["bzip2", "ppmd", "deflate"] }
+rpassword = "8"
+zeroize = "1"
+rars = { version = "0.13.6", default-features = false, features = ["encryption"] }
+sevenz-rust2 = { version = "0.30", default-features = false, features = ["bzip2", "ppmd", "deflate", "aes256"] }
 tar = { version = "0.4.47", default-features = false }
 flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 ureq = { version = "3.6", default-features = false, features = ["rustls"] }
@@ -22,7 +24,7 @@ chardetng = "1.0.0"
 unicode-normalization = "0.1"
 tempfile = "3"
 rustix = { version = "1", features = ["fs", "process"] }
-zip = { version = "=9.10.1", default-features = false, features = ["deflate-flate2-zlib-rs", "deflate64"] }
+zip = { version = "=9.10.1", default-features = false, features = ["deflate-flate2-zlib-rs", "deflate64", "aes-crypto"] }
 
 [profile.release]
 strip = true

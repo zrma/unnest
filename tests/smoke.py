@@ -5,12 +5,20 @@ import io
 import os
 import tarfile
 import stat
+import errno
+import pty
+import select
+import signal
+import termios
+import time
 import subprocess
 import sys
 import tempfile
 import unittest
 import zipfile
 from pathlib import Path
+
+from encrypted import ARCHIVES, SAMPLE_INPUT
 
 EXE = Path(sys.argv.pop(1)).resolve()
 
@@ -62,14 +70,104 @@ class Cli(unittest.TestCase):
         self.root = Path(d.name) / "테스트 中文 日本語"
         self.root.mkdir()
 
-    def cli(self, *args, code=0):
+    def cli(self, *args, code=0, data=b""):
         # 외부 압축 도구가 전혀 없는 환경에서도 동작해야 한다.
-        p = subprocess.run([EXE, *args], cwd=self.root, capture_output=True, timeout=10,
+        p = subprocess.run([EXE, *args], cwd=self.root, capture_output=True, timeout=60, input=data,
                            env={**os.environ, "PATH": ""})
         log = (p.stdout + p.stderr).decode()
         self.assertEqual(p.returncode, code, log)
         self.assertFalse(list(self.root.glob(".unnest-tmp-*")))
         return log
+
+    def test_password_batch(self):
+        for name, data in ARCHIVES.items():
+            (self.root / name).write_bytes(data)
+        log = self.cli("--password-stdin", data=SAMPLE_INPUT + b"\r\n")
+        self.assertIn(f"완료 {len(ARCHIVES)}건", log)
+        self.assertNotIn(SAMPLE_INPUT.decode(), log)
+        for name, data in ARCHIVES.items():
+            archive = self.root / name
+            self.assertEqual(archive.read_bytes(), data)
+            out = archive.with_suffix("")
+            self.assertEqual((out / "한글.txt").read_bytes(), b"sample" * 10)
+            if name.endswith(".zip"):
+                self.assertEqual((out / "plain").read_bytes(), b"visible")
+        self.assertIn(f"건너뜀 {len(ARCHIVES)}건", self.cli())
+
+    def test_password_failure(self):
+        for name, data in ARCHIVES.items():
+            (self.root / name).write_bytes(data)
+        write_zip(self.root / "z-plain.zip", ["public"])
+        log = self.cli("--password-stdin", data=b"wrong-fixture\n", code=1)
+        self.assertNotIn("wrong-fixture", log)
+        self.assertIn(f"실패 {len(ARCHIVES)}건", log)
+        for name, data in ARCHIVES.items():
+            z = self.root / name
+            self.assertFalse(z.with_suffix("").exists())
+            self.assertEqual(z.read_bytes(), data)
+        self.assertTrue((self.root / "z-plain/public").is_file())
+
+    def test_password_preview(self):
+        for name, data in ARCHIVES.items():
+            z = self.root / name
+            z.write_bytes(data)
+            if "-headers." in name:
+                self.assertIn("암호", self.cli(name, "-n", code=1))
+                log = self.cli(name, "-n", "--password-stdin", data=SAMPLE_INPUT)
+            else:
+                log = self.cli(name, "-n")
+            self.assertIn("한글.txt", log)
+            self.assertIn("암호화", log)
+            self.assertFalse(z.with_suffix("").exists())
+
+    def test_password_missing(self):
+        (self.root / "aes.zip").write_bytes(ARCHIVES["aes.zip"])
+        self.assertIn("--password-stdin", self.cli(code=1))
+        for data in (b"", b"\n", b"a" * 4100, b"\xff"):
+            self.cli("--password-stdin", code=1, data=data)
+        self.cli("--password-stdin", "--same-password", code=2)
+        self.assertFalse((self.root / "aes").exists())
+
+    def test_hidden_prompt(self):
+        # 실제 제어 터미널에서 에코가 꺼진 뒤에만 합성 입력을 보낸다.
+        for name in ("legacy.zip", "aes.zip"):
+            (self.root / name).write_bytes(ARCHIVES[name])
+        pid, fd = pty.fork()
+        if pid == 0:
+            os.chdir(self.root)
+            os.execv(EXE, [str(EXE), "--same-password"])
+        output = bytearray()
+        sent = False
+        deadline = time.monotonic() + 30
+        try:
+            while time.monotonic() < deadline:
+                if not sent and b"> " in output and not termios.tcgetattr(fd)[3] & termios.ECHO:
+                    os.write(fd, SAMPLE_INPUT + b"\n")
+                    sent = True
+                if not select.select([fd], [], [], 0.05)[0]:
+                    continue
+                try:
+                    chunk = os.read(fd, 4096)
+                except OSError as error:
+                    if error.errno != errno.EIO:
+                        raise
+                    break
+                if not chunk:
+                    break
+                output.extend(chunk)
+            else:
+                self.fail("암호 입력 시간 초과")
+        finally:
+            os.close(fd)
+            if time.monotonic() >= deadline:
+                os.kill(pid, signal.SIGKILL)
+            _, status = os.waitpid(pid, 0)
+        self.assertTrue(sent)
+        self.assertEqual(status, 0)
+        self.assertEqual(output.count("압축 암호".encode()), 1)
+        self.assertNotIn(SAMPLE_INPUT, bytes(output))
+        for stem in ("legacy", "aes"):
+            self.assertEqual((self.root / stem / "한글.txt").read_bytes(), b"sample" * 10)
 
     def test_update_command(self):
         version = self.cli("--version").split()[1]

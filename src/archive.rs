@@ -57,8 +57,8 @@ pub enum Source {
     Gzip(Input),
 }
 
-fn rar_options(limit: u64) -> rars::ArchiveReadOptions<'static> {
-    rars::ArchiveReadOptions::new()
+fn rar_options(limit: u64, password: Option<&str>) -> rars::ArchiveReadOptions<'_> {
+    rars::ArchiveReadOptions::with_optional_password(password.map(str::as_bytes))
         .with_max_header_count(MAX_ENTRIES as u64 + 8)
         .with_max_header_bytes(64 << 20)
         .with_max_reader_workspace_bytes(MEMORY)
@@ -126,8 +126,24 @@ fn tar_visit(
     Ok(())
 }
 
+pub fn needs_password(error: &anyhow::Error) -> bool {
+    matches!(
+        error.downcast_ref::<sevenz_rust2::Error>(),
+        Some(sevenz_rust2::Error::PasswordRequired)
+    ) || error
+        .downcast_ref::<rars::Error>()
+        .is_some_and(|e| e.kind() == rars::ErrorKind::PasswordRequired)
+}
+
 impl Source {
-    pub fn open(format: Format, file: File, stem: &str, limit: u64) -> Result<(Self, Vec<Member>)> {
+    pub fn open(
+        format: Format,
+        file: File,
+        stem: &str,
+        limit: u64,
+        password: Option<&str>,
+    ) -> Result<(Self, Vec<Member>, bool)> {
+        let mut encrypted = false;
         let mut input = BufReader::with_capacity(128 * 1024, file);
         let mut members = Vec::new();
         let source = match format {
@@ -139,7 +155,7 @@ impl Source {
                 let meta = zip.metadata();
                 for i in 0..zip.len() {
                     let e = meta.entry(i)?;
-                    ensure!(!e.encrypted(), "암호화된 ZIP");
+                    encrypted |= e.encrypted();
                     ensure!(
                         !e.is_symlink()
                             && matches!(
@@ -169,17 +185,16 @@ impl Source {
             Format::Seven => {
                 let mut seven = sevenz_rust2::ArchiveReader::new_with_memory_limit(
                     input,
-                    sevenz_rust2::Password::empty(),
+                    password
+                        .map_or_else(sevenz_rust2::Password::empty, sevenz_rust2::Password::from),
                     (MEMORY / 1024) as usize,
                 )?;
                 seven.set_thread_count(1);
                 let archive = seven.archive();
                 ensure!(archive.files.len() <= MAX_ENTRIES, "7z 항목 수 제한 초과");
                 for (i, e) in archive.files.iter().enumerate() {
-                    ensure!(
-                        !archive.is_file_encrypted(i) && !e.is_anti_item,
-                        "암호화 또는 삭제 항목이 있는 7z"
-                    );
+                    encrypted |= archive.is_file_encrypted(i);
+                    ensure!(!e.is_anti_item, "삭제 항목이 있는 7z");
                     let attr = e.windows_attributes;
                     ensure!(
                         attr & 0x400 == 0
@@ -196,14 +211,15 @@ impl Source {
                 Self::Seven(Box::new(seven))
             }
             Format::Rar => {
-                let rar = rars::ArchiveReader::read_reader_with_options(input, rar_options(limit))?;
+                let rar = rars::ArchiveReader::read_reader_with_options(
+                    input,
+                    rar_options(limit, password),
+                )?;
                 ensure!(!rar.is_volume(), "분할 RAR");
                 for entry in rar.member_refs() {
                     let m = entry.to_owned().meta;
-                    ensure!(
-                        !m.is_encrypted && !m.is_split_after && !m.is_split_before,
-                        "암호화 또는 분할 RAR"
-                    );
+                    encrypted |= m.is_encrypted;
+                    ensure!(!m.is_split_after && !m.is_split_before, "분할 RAR");
                     ensure!(
                         !m.is_redirection
                             && matches!(m.file_attr & 0o170000, 0 | 0o040000 | 0o100000),
@@ -244,13 +260,14 @@ impl Source {
             }
         };
         ensure!(members.len() <= MAX_ENTRIES, "항목 수 제한 초과");
-        Ok((source, members))
+        Ok((source, members, encrypted))
     }
 
     pub fn extract(
         &mut self,
         members: &[Member],
         limit: u64,
+        password: Option<&str>,
         mut open: impl FnMut(usize) -> io::Result<Box<dyn Write>>,
     ) -> Result<()> {
         let mut buffer = vec![0; 256 * 1024];
@@ -267,7 +284,12 @@ impl Source {
             Self::Zip(zip) => {
                 for (i, m) in members.iter().enumerate() {
                     if !m.dir {
-                        copy(&mut zip.by_index(i)?, open(i)?)?;
+                        let mut entry = if zip.by_index_data(i)?.encrypted() {
+                            zip.by_index_decrypt(i, password.context("ZIP 암호 누락")?.as_bytes())?
+                        } else {
+                            zip.by_index(i)?
+                        };
+                        copy(&mut entry, open(i)?)?;
                     }
                 }
             }
@@ -284,7 +306,7 @@ impl Source {
             }
             Self::Rar(rar) => {
                 let mut index = by_name(members)?;
-                rar.extract_to_with_options(rar_options(limit), |e| {
+                rar.extract_to_with_options(rar_options(limit, password), |e| {
                     if e.is_directory {
                         return Ok(Box::new(io::sink()));
                     }
