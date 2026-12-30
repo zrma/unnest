@@ -1,0 +1,22 @@
+[package]
+name = "unnest"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "MIT"
+repository = "https://github.com/zrma/unnest"
+description = "ZIP extractor with CJK filename detection and redundant folder removal"
+
+[dependencies]
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+encoding_rs = "0.8"
+chardetng = "0.1.17"
+unicode-normalization = "0.1"
+tempfile = "3"
+rustix = { version = "1", features = ["fs"] }
+zip = { version = "=9.0.5", default-features = false, features = ["deflate-flate2-zlib-rs", "deflate64"] }
+
+[profile.release]
+strip = true
+lto = "thin"

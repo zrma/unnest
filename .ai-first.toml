@@ -1,0 +1,24 @@
+schema_version = 1
+framework_version = "1.12.1"
+source_kind = "release"
+source_revision = "v1.12.1"
+profiles = ["vcs-jj", "public-repository", "openai-agent-guidance", "verification", "vcs-closeout"]
+
+[project]
+name = "unnest"
+objective = "다국어 ZIP 파일명을 보존하고 중복 최상위 폴더를 제거하며 원본과 기존 결과를 안전하게 유지한다."
+publication_class = "public"
+
+[overlay]
+agents_first_read = ".ai-first/overlays/agents-first-read.md"
+agents_project = ".ai-first/overlays/agents-project.md"
+harness_project = ".ai-first/overlays/harness-project.md"
+
+[output]
+agents = "AGENTS.md"
+harness = "docs/agent-harness.md"
+standalone_check = ".ai-first/check.py"
+lock = ".ai-first.lock"
+
+[checks]
+publication = "scripts/check-publication-boundary.py"

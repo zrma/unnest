@@ -1,0 +1,7 @@
+schema_version = 1
+
+[[checks]]
+id = "native-check"
+argv = ["scripts/check.sh"]
+coverage = ["AI-first 계약, 공개 경계, 포맷, Clippy, ZIP 회귀 검사"]
+timeout_seconds = 1800
