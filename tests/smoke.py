@@ -88,6 +88,16 @@ class Cli(unittest.TestCase):
         self.cli("guess.zip", "-e", "gbk")
         self.assertTrue((self.root / "guess/中文.txt").is_file())
 
+    def test_repeated_ambiguous_folder(self):
+        # 같은 짧은 폴더명이 반복돼도 인코딩을 판단할 근거가 늘지는 않는다.
+        z = self.root / "repeat.zip"
+        write_zip(z, [f"qqqq/{i}.txt" for i in range(5)])
+        z.write_bytes(z.read_bytes().replace(b"qqqq/", "中文/".encode("gbk")))
+        self.assertIn("--encoding", self.cli(z.name, code=1))
+        self.assertFalse((self.root / "repeat").exists())
+        self.cli(z.name, "-e", "gbk")
+        self.assertEqual(len(list((self.root / "repeat").glob("*.txt"))), 5)
+
     def test_batch(self):
         write_zip(self.root / "keep.zip", ["a"])
         (self.root / "keep").mkdir()
