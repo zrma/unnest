@@ -1,10 +1,8 @@
+use crate::archive::Member;
 use crate::names::{self, Codec};
 use anyhow::{Context, Result, ensure};
 use encoding_rs::UTF_8;
-use std::{collections::HashMap, fs::File, io::BufReader, path::PathBuf};
-use zip::{CompressionMethod, ZipArchive};
-
-pub type Archive = ZipArchive<BufReader<File>>;
+use std::{collections::HashMap, path::PathBuf};
 pub struct Entry {
     pub index: usize,
     pub path: PathBuf,
@@ -83,63 +81,35 @@ fn reserve(
     Ok(())
 }
 
-pub fn make(zip: &mut Archive, stem: &str, force: Option<Codec>, limit: u64) -> Result<Plan> {
-    ensure!(zip.len() <= 100_000, "항목 수 제한 초과 (100,000)");
-    zip.validate_header_consistency()
-        .context("ZIP 헤더 불일치, 중복 이름 또는 겹치는 항목")?;
-    let metadata = zip.metadata();
-    let entries = (0..zip.len())
-        .map(|i| metadata.entry(i))
-        .collect::<zip::result::ZipResult<Vec<_>>>()?;
-    let raw: Vec<_> = entries
+pub fn make(members: &[Member], stem: &str, force: Option<Codec>, limit: u64) -> Result<Plan> {
+    let raw: Vec<_> = members
         .iter()
-        .filter(|e| e.flags().as_u16() & 0x800 == 0 && !e.name_raw().is_ascii())
-        .map(|e| e.name_raw())
+        .filter(|m| !m.unicode && !m.name.is_ascii())
+        .map(|m| m.name.as_slice())
         .collect();
-    let codec = names::detect(&raw, force)?;
+    let codec = names::detect(&raw, if raw.is_empty() { None } else { force })?;
     let mut items = Vec::new();
     let mut total = 0u64;
     let mut skipped = 0;
-    for (index, e) in entries.iter().enumerate() {
-        ensure!(!e.encrypted(), "암호화된 ZIP은 지원하지 않습니다");
-        ensure!(
-            !e.is_symlink()
-                && matches!(
-                    e.unix_mode().unwrap_or_default() & 0o170000,
-                    0 | 0o100000 | 0o040000
-                ),
-            "링크 또는 특수 파일 발견"
-        );
-        let c = if e.flags().as_u16() & 0x800 != 0 {
-            UTF_8
-        } else {
-            codec
-        };
-        let name = names::decode(c, e.name_raw())?;
+    let mut budget = limit;
+    for (index, m) in members.iter().enumerate() {
+        budget = budget
+            .checked_sub(m.size)
+            .context("압축 해제 용량 제한 초과")?;
+        let name = names::decode(if m.unicode { UTF_8 } else { codec }, &m.name)?;
         let parts = names::parts(&name)?;
+        let dir = m.dir || name.ends_with(['/', '\\']);
+        ensure!(!dir || m.size == 0, "디렉터리 데이터 발견");
         if names::ignored(&parts) {
             skipped += 1;
             continue;
         }
-        let dir = e.is_dir() || name.ends_with('\\');
-        ensure!(!dir || e.size() == 0, "디렉터리 데이터 발견");
-        ensure!(
-            matches!(
-                e.compression(),
-                CompressionMethod::Stored
-                    | CompressionMethod::Deflated
-                    | CompressionMethod::Deflate64
-            ),
-            "지원하지 않는 압축 방식 {:?}",
-            e.compression()
-        );
-        total = total.checked_add(e.size()).context("크기 합계 초과")?;
-        ensure!(total <= limit, "압축 해제 용량 제한 초과");
+        total += m.size;
         items.push(Item {
             index,
             parts,
             dir,
-            size: e.size(),
+            size: m.size,
         });
     }
     ensure!(!items.is_empty(), "해제할 항목이 없습니다");

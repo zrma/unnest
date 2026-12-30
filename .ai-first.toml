@@ -6,7 +6,7 @@ profiles = ["vcs-jj", "public-repository", "openai-agent-guidance", "verificatio
 
 [project]
 name = "unnest"
-objective = "다국어 ZIP 파일명을 보존하고 중복 최상위 폴더를 제거하며 원본과 기존 결과를 안전하게 유지한다."
+objective = "압축 파일 안의 다국어 파일명을 보존하고 중복 최상위 폴더를 제거하며 원본과 기존 결과를 안전하게 유지한다."
 publication_class = "public"
 
 [overlay]

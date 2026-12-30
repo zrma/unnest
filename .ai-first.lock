@@ -38,8 +38,8 @@
     ".ai-first/check.py": "677d7a0697cb6ca8861f78da77e45ecad9dcd93ee9c6856a397a610787b27bdd",
     ".ai-first/vcs.py": "9199415217f89a15862fb2082cde8c8cc1fd79a55557371aa6fe3881e9b7876f",
     ".ai-first/verify.py": "75a14a74d12c481385c047e91dc07acd92705bc90e77db4c9a508968ea28d840",
-    "AGENTS.md": "4e4c56b1ce56a396266ff320d80257d17a9afc4bfc7de5a7deed99316de53bda",
-    "docs/agent-harness.md": "c892049a16443bc9baec6833db87edee68ffe8b78315ec3619ad5af9d463bceb"
+    "AGENTS.md": "ee8e957737f66e1a4b18fc67aeda6b9aee543f5d56d61c83ce653b338e6959b3",
+    "docs/agent-harness.md": "1e9dbcdba163e3eb541d43fa33acf0d410a36acc417f47230f30f7cc635b0ad4"
   },
   "profiles": [
     "vcs-jj",
@@ -49,11 +49,11 @@
     "vcs-closeout"
   ],
   "repository_inputs": {
-    ".ai-first.toml": "a6b7dea4d9bc73858543590f6a6ba1a28eb2c7906290449d37786127aff97f9f",
+    ".ai-first.toml": "507efd5b2929c03f9aca56e66860d10138dacd2b23efbb0bdf7b7dbd1e824a25",
     ".ai-first/overlays/agents-first-read.md": "d091e9fc8efee28aa99f3e03edf1365867f9a56c04a8a4854ba2aaad9473902c",
-    ".ai-first/overlays/agents-project.md": "f9db618015f2b106b5532b5ff74cef85d757edec246a0fcc3fc2c435c359ea48",
-    ".ai-first/overlays/harness-project.md": "4f4767b60999c2adefafe8cbab10a50b1733e5d80d8213355d8ac806d169ef3e",
-    ".ai-first/verification.toml": "65d2765c76c1abac6fce956f6422e3310c5f3de8d2e9863c66e4db81d3a2a14b"
+    ".ai-first/overlays/agents-project.md": "a170109dd18e96e5e8700f7b0ff08e371e2699e8f98201d620a91e22b4584a26",
+    ".ai-first/overlays/harness-project.md": "1e9996b2bcff1412c8482a26c993552c04d8016f4bd903ded18f982a632a5a84",
+    ".ai-first/verification.toml": "01a1b8d8207458214482a5138e9e1a537525e39b11f3e56a43f10f7b6cdd8c15"
   },
   "schema_version": 1
 }

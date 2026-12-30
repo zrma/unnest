@@ -82,7 +82,7 @@ pub fn detect(raw: &[&[u8]], force: Option<Codec>) -> Result<Codec> {
         }
     }
     bail!(
-        "파일명 인코딩이 모호하거나 섞여 있습니다. ZIP 하나를 지정해 --encoding 옵션으로 확인하세요"
+        "파일명 인코딩이 모호하거나 섞여 있습니다. 압축 파일 하나를 지정해 --encoding 옵션으로 확인하세요"
     )
 }
 
