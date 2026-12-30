@@ -3,7 +3,6 @@ use anyhow::{Context, Result, ensure};
 use flate2::read::MultiGzDecoder;
 use std::{
     collections::HashMap,
-    fs::File,
     io::{self, BufReader, Read, Seek, Write},
     path::Path,
 };
@@ -12,7 +11,7 @@ use zip::CompressionMethod;
 const MAX_ENTRIES: usize = 100_000;
 const MEMORY: u64 = 256 << 20;
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Format {
     Zip,
     Seven,
@@ -48,11 +47,11 @@ pub struct Member {
     pub dir: bool,
     pub size: u64,
 }
-type Input = BufReader<File>;
+type Input = BufReader<crate::volumes::Reader>;
 pub enum Source {
     Zip(zip::ZipArchive<Input>),
     Seven(Box<sevenz_rust2::ArchiveReader<Input>>),
-    Rar(Box<rars::Archive>),
+    Rar(Vec<rars::Archive>),
     Tar(Input, bool),
     Gzip(Input),
 }
@@ -138,7 +137,7 @@ pub fn needs_password(error: &anyhow::Error) -> bool {
 impl Source {
     pub fn open(
         format: Format,
-        file: File,
+        file: crate::volumes::Reader,
         stem: &str,
         limit: u64,
         password: Option<&str>,
@@ -211,15 +210,43 @@ impl Source {
                 Self::Seven(Box::new(seven))
             }
             Format::Rar => {
-                let rar = rars::ArchiveReader::read_reader_with_options(
-                    input,
-                    rar_options(limit, password),
-                )?;
-                ensure!(!rar.is_volume(), "분할 RAR");
-                for entry in rar.member_refs() {
-                    let m = entry.to_owned().meta;
+                let parts = input.into_inner().rar_volumes();
+                let count = parts.len();
+                let mut archives = Vec::with_capacity(count);
+                let mut fragments = 0;
+                for (i, part) in parts.into_iter().enumerate() {
+                    let rar = rars::ArchiveReader::read_reader_with_options(
+                        BufReader::with_capacity(128 * 1024, part),
+                        rar_options(limit, password),
+                    )?;
+                    ensure!(count == 1 || rar.is_volume(), "분할 RAR 형식 불일치");
+                    fragments += rar.member_refs().count();
+                    ensure!(fragments < MAX_ENTRIES + count, "RAR 항목 수 제한 초과");
+                    if rar.is_volume() {
+                        if let Some(index) = rar.volume_index() {
+                            ensure!(index == i as u64, "RAR 조각 번호 불일치");
+                        }
+                        ensure!(
+                            i != 0 || rar.is_first_volume() != Some(false),
+                            "RAR 첫 조각 누락"
+                        );
+                        if let Some(more) = rar.has_next_volume() {
+                            ensure!(
+                                more == (i + 1 < count),
+                                "RAR 마지막 조각 누락 또는 잘못된 순서"
+                            );
+                        }
+                    }
+                    archives.push(rar);
+                }
+                for entry in rars::volume_members(&archives)? {
+                    let unicode = entry.name_is_unicode();
+                    let m = entry.meta;
                     encrypted |= m.is_encrypted;
-                    ensure!(!m.is_split_after && !m.is_split_before, "분할 RAR");
+                    ensure!(
+                        !m.is_split_after && !m.is_split_before,
+                        "RAR 항목 조각 누락"
+                    );
                     ensure!(
                         !m.is_redirection
                             && matches!(m.file_attr & 0o170000, 0 | 0o040000 | 0o100000),
@@ -227,12 +254,12 @@ impl Source {
                     );
                     members.push(Member {
                         name: m.name,
-                        unicode: entry.name_is_unicode(),
+                        unicode,
                         dir: m.is_directory,
                         size: m.unpacked_size,
                     });
                 }
-                Self::Rar(Box::new(rar))
+                Self::Rar(archives)
             }
             Format::Tar | Format::TarGz => {
                 let gzip = format == Format::TarGz;
@@ -306,7 +333,7 @@ impl Source {
             }
             Self::Rar(rar) => {
                 let mut index = by_name(members)?;
-                rar.extract_to_with_options(rar_options(limit, password), |e| {
+                rars::extract_volumes_to_with_options(rar, rar_options(limit, password), |e| {
                     if e.is_directory {
                         return Ok(Box::new(io::sink()));
                     }

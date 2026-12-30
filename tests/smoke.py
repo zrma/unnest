@@ -5,6 +5,7 @@ import io
 import os
 import tarfile
 import stat
+import struct
 import errno
 import pty
 import select
@@ -18,6 +19,7 @@ import unittest
 import zipfile
 from pathlib import Path
 
+from volumes import RAR_PARTS
 from encrypted import ARCHIVES, SAMPLE_INPUT
 
 EXE = Path(sys.argv.pop(1)).resolve()
@@ -78,6 +80,125 @@ class Cli(unittest.TestCase):
         self.assertEqual(p.returncode, code, log)
         self.assertFalse(list(self.root.glob(".unnest-tmp-*")))
         return log
+
+    def chunks(self, name, data, size=15):
+        parts = []
+        for i in range(0, len(data), size):
+            path = self.root / f"{name}.{len(parts)+1:03}"
+            path.write_bytes(data[i:i+size])
+            parts.append(path)
+        return parts
+
+    def test_split_batch(self):
+        for name, data in RAR_PARTS.items():
+            (self.root / name).write_bytes(data)
+        for name in ("aes.zip", "seven-headers.7z"):
+            self.chunks(name, ARCHIVES[name])
+        log = self.cli("--dry-run", "--password-stdin", data=SAMPLE_INPUT)
+        self.assertIn("미리보기 4건", log)
+        self.assertFalse((self.root / "new").exists())
+        self.cli("new.part03.rar", "--password-stdin", data=b"invalid", code=1)
+        self.assertFalse((self.root / "new").exists())
+        log = self.cli("--password-stdin", data=SAMPLE_INPUT)
+        self.assertIn("완료 4건", log)
+        for name in ("aes", "seven-headers", "old", "new"):
+            folder = self.root / name
+            rar = name in ("old", "new")
+            self.assertEqual((folder / "한글.txt").read_bytes(), b"sample" * (160 if rar else 10))
+            if rar:
+                self.assertEqual((folder / "last").read_bytes(), b"tail")
+        self.assertIn("건너뜀 4건", self.cli())
+
+    def test_split_damage(self):
+        self.split_zip("broken")
+        path = self.root / "broken.zip"
+        damaged = path.read_bytes().replace(b"sample", b"broken")
+        path.write_bytes(damaged)
+        self.cli("broken.z01", code=1)
+        self.assertFalse((self.root / "broken").exists())
+        self.assertEqual(path.read_bytes(), damaged)
+        for name, data in RAR_PARTS.items():
+            if name.startswith("new."):
+                (self.root / name).write_bytes(data)
+        (self.root / "new.part03.rar").write_bytes(RAR_PARTS["new.part02.rar"])
+        self.cli("new.part01.rar", "--password-stdin", data=SAMPLE_INPUT, code=1)
+        self.assertFalse((self.root / "new").exists())
+
+    def test_split_missing(self):
+        parts = self.chunks("a.zip", ARCHIVES["aes.zip"])
+        for path in (parts[0], parts[2], parts[-1]):
+            data = path.read_bytes()
+            path.unlink()
+            self.cli(parts[1], "--password-stdin", data=SAMPLE_INPUT, code=1)
+            self.assertFalse((self.root / "a").exists())
+            path.write_bytes(data)
+        (self.root / "a.zip.0002").write_bytes(b"duplicate")
+        self.cli(parts[0], code=1)
+        for name, data in RAR_PARTS.items():
+            if name.startswith("old.") and name != "old.r01":
+                (self.root / name).write_bytes(data)
+        self.cli("old.r00", code=1)
+        self.assertFalse((self.root / "old").exists())
+
+    def test_split_streams(self):
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode="w") as archive:
+            item = tarfile.TarInfo("top/file")
+            item.size = 3
+            archive.addfile(item, io.BytesIO(b"abc"))
+        self.chunks("t.tar", buf.getvalue(), 701)
+        parts = self.chunks("compressed.tar.gz", gzip.compress(buf.getvalue()))
+        self.chunks("file.txt.gz", gzip.compress(b"abc"))
+        self.cli(parts[1])
+        self.assertIn("완료 2건", self.cli())
+        for name in ("compressed/file", "t/file", "file.txt"):
+            self.assertEqual((self.root / name).read_bytes(), b"abc")
+
+    def split_zip(self, name, large=False):
+        # 두 번째 로컬 헤더부터 새 디스크에 저장한다.
+        buf = io.BytesIO()
+        write_zip(buf, ["top/a", "top/b"], zipfile.ZIP_STORED)
+        b = bytearray(buf.getvalue())
+        cut = b.index(b"PK\x03\x04", 1)
+        cd = b.index(b"PK\x01\x02")
+        second = b.index(b"PK\x01\x02", cd + 4)
+        struct.pack_into("<H", b, second + 34, 1)
+        struct.pack_into("<I", b, second + 42, 0)
+        struct.pack_into("<HH", b, len(b)-18, 1, 1)
+        struct.pack_into("<I", b, len(b)-6, cd-cut)
+        first = self.root / (name + ".z01")
+        first.write_bytes(b[:cut])
+        if large:
+            # 희소 파일로 4 GiB 경계를 넘겨도 실제 본문은 작다.
+            size = 2**32 - 2
+            struct.pack_into("<II", b, 18, size, size)
+            struct.pack_into("<II", b, cd + 20, size, size)
+            with first.open("wb") as f:
+                f.write(b[:cut])
+                f.truncate(cut - len(b"sample") + size)
+            pos = len(b)-22
+            b[pos:pos] = struct.pack("<4sQHHIIQQQQ4sIQI", b"PK\x06\x06", 44, 45, 45,
+                                     1, 1, 2, 2, pos-cd, cd-cut, b"PK\x06\x07", 1, pos-cut, 2)
+        (self.root / (name + ".zip")).write_bytes(b[cut:])
+
+    def test_split_zip(self):
+        self.split_zip("normal")
+        self.split_zip("large", True)
+        self.cli("normal.zip")
+        self.assertIn("large/b", self.cli("large.z01", "--dry-run"))
+        for f in ("a", "b"):
+            self.assertEqual((self.root / "normal" / f).read_bytes(), b"sample")
+
+    def test_split_zip_reject(self):
+        self.split_zip("bad")
+        final = self.root / "bad.zip"
+        b = bytearray(final.read_bytes())
+        final.unlink()
+        self.cli("bad.z01", code=1)
+        b[b.index(b"PK\x01\x02")+34] = 7
+        final.write_bytes(b)
+        self.cli("bad.zip", code=1)
+        self.assertFalse((self.root / "bad").exists())
 
     def test_password_batch(self):
         for name, data in ARCHIVES.items():

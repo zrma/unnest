@@ -2,13 +2,15 @@ mod archive;
 mod names;
 mod password;
 mod plan;
+mod split_zip;
 mod update;
+mod volumes;
 use anyhow::{Context, Result, bail, ensure};
 use clap::Parser;
 use rustix::fs::{CWD, RenameFlags, renameat_with, statvfs};
 use std::{
     fs::{self, File, OpenOptions},
-    io::{self, Seek, Write},
+    io::{self, Write},
     os::unix::fs::OpenOptionsExt,
     path::{Path, PathBuf},
     process::ExitCode,
@@ -27,7 +29,7 @@ const GIB: u64 = 1 << 30;
 struct Args {
     #[command(subcommand)]
     command: Option<Action>,
-    /// 압축 파일 하나 또는 폴더
+    /// 압축 파일, 분할 조각 하나 또는 폴더
     #[arg(default_value = ".")]
     path: PathBuf,
     /// 출력 파일을 만들지 않고 이름과 구조 확인
@@ -57,42 +59,6 @@ struct Args {
 enum Action {
     /// GitHub Releases에서 현재 실행 파일 업데이트
     Update(update::Options),
-}
-
-fn scan(args: &Args) -> Result<Vec<PathBuf>> {
-    let start = &args.path;
-    let meta = fs::symlink_metadata(start)?;
-    if meta.is_file() && archive::identify(start).is_some() {
-        return Ok(vec![start.clone()]);
-    }
-    ensure!(
-        meta.is_dir(),
-        "지원하는 압축 파일 또는 디렉터리를 지정하세요"
-    );
-    let mut dirs = vec![start.clone()];
-    let mut archives = Vec::new();
-    while let Some(dir) = dirs.pop() {
-        for child in fs::read_dir(&dir).with_context(|| format!("폴더 읽기 실패 {dir:?}"))? {
-            let child = child?;
-            let ty = child.file_type()?;
-            let name = child.file_name();
-            let name = name.to_string_lossy();
-            if name.starts_with("._")
-                || name.starts_with(".unnest-tmp-")
-                || name.eq_ignore_ascii_case("__MACOSX")
-            {
-                continue;
-            }
-            if ty.is_dir() && args.recursive {
-                dirs.push(child.path())
-            }
-            if ty.is_file() && archive::identify(&child.path()).is_some() {
-                archives.push(child.path())
-            }
-        }
-    }
-    archives.sort();
-    Ok(archives)
 }
 
 struct Output {
@@ -200,8 +166,9 @@ fn unpack(
     Ok(())
 }
 
-fn run_one(path: &Path, args: &Args, input: &mut password::PasswordInput) -> Result<bool> {
-    let (format, base) = archive::identify(path).context("지원하지 않는 압축 파일명")?;
+fn run_one(set: &volumes::Set, args: &Args, input: &mut password::PasswordInput) -> Result<bool> {
+    let path = set.first();
+    let (format, base) = (set.format, &set.stem);
     let single = format == archive::Format::Gzip;
     let stem: String = base.nfc().collect();
     ensure!(
@@ -221,13 +188,13 @@ fn run_one(path: &Path, args: &Args, input: &mut password::PasswordInput) -> Res
         Err(e) if e.kind() == io::ErrorKind::NotFound => {}
         Err(e) => return Err(e.into()),
     }
-    let mut file = File::open(path)?;
+    let file = set.open()?;
     let limit = args.max_gib * GIB;
     // 암호화된 헤더는 목록 조회부터 암호가 필요하다. 본문만 암호화된 경우
     // 미리보기는 암호 없이 제공하고, 실제 해제 때만 입력받는다.
     let mut password = None;
     let (mut source, members, encrypted) =
-        match archive::Source::open(format, file.try_clone()?, &stem, limit, None) {
+        match archive::Source::open(format, file.clone(), &stem, limit, None) {
             Ok((source, members, encrypted))
                 if !encrypted || args.dry_run || format != archive::Format::Seven =>
             {
@@ -240,7 +207,6 @@ fn run_one(path: &Path, args: &Args, input: &mut password::PasswordInput) -> Res
             _ => {
                 // 7z는 리더를 초기화할 때 본문 암호도 전달해야 한다.
                 password = Some(input.request(args.password_stdin)?);
-                file.rewind()?;
                 let (source, members, _) =
                     archive::Source::open(format, file, &stem, limit, password)
                         .context("암호를 확인하세요. 파일이 손상되었을 수도 있습니다")?;
@@ -296,14 +262,17 @@ fn run() -> Result<ExitCode> {
         update::run(options)?;
         return Ok(ExitCode::SUCCESS);
     }
-    let archives = scan(&args)?;
+    let archives = volumes::scan(&args.path, args.recursive)?;
     if archives.is_empty() {
         bail!("지원하는 압축 파일이 없습니다")
     }
     let (mut ok, mut skipped, mut failed) = (0, 0, 0);
     let mut shared = password::PasswordInput::default();
     for (index, path) in archives.iter().enumerate() {
-        println!("[{}/{}] {:?}", index + 1, archives.len(), path);
+        println!("[{}/{}] {:?}", index + 1, archives.len(), path.first());
+        if path.len() > 1 {
+            println!("  조각 {}개", path.len());
+        }
         let mut individual = password::PasswordInput::default();
         let input = if args.same_password || args.password_stdin {
             &mut shared
@@ -315,7 +284,7 @@ fn run() -> Result<ExitCode> {
             Ok(false) => skipped += 1,
             Err(e) => {
                 failed += 1;
-                eprintln!("  실패 {path:?} — {e:#}")
+                eprintln!("  실패 {:?} — {e:#}", path.first())
             }
         }
     }

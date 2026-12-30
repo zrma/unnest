@@ -1,5 +1,6 @@
 ## Project Overlay
 
+- `src/volumes.rs`는 분할 조각 탐색과 읽기, `src/split_zip.rs`는 분할 ZIP의 위치 변환을 담당한다. 분할 RAR 합성 샘플은 `tests/volumes.py`에 있다.
 - `src/archive.rs`는 형식별 목록 조회와 스트림 해제를 담당한다.
 - `src/password.rs`는 터미널과 표준 입력에서 암호를 읽는다. 암호를 명령 인자나 로그에 기록하지 않는다. 암호화 검증은 `tests/encrypted.py`의 합성 샘플을 사용한다.
 - `src/names.rs`는 문자셋과 경로, `src/plan.rs`는 구조와 충돌, `src/main.rs`는 CLI와 쓰기를 담당한다.
