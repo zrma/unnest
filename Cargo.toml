@@ -15,7 +15,7 @@ chardetng = "0.1.17"
 unicode-normalization = "0.1"
 tempfile = "3"
 rustix = { version = "1", features = ["fs"] }
-zip = { version = "=9.0.5", default-features = false, features = ["deflate-flate2-zlib-rs", "deflate64"] }
+zip = { version = "=9.10.1", default-features = false, features = ["deflate-flate2-zlib-rs", "deflate64"] }
 
 [profile.release]
 strip = true
