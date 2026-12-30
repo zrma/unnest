@@ -5,6 +5,7 @@ out=target/dist
 bin=unnest-linux-x86_64
 mkdir -p "$out"
 export CARGO_PROFILE_RELEASE_STRIP=true
+export CFLAGS_x86_64_unknown_linux_musl="-ffile-prefix-map=$HOME=/build -ffile-prefix-map=$PWD=/src"
 export CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_RUSTFLAGS="-C target-feature=+crt-static -C relocation-model=static -C target-cpu=x86-64 --remap-path-prefix=$HOME=/build --remap-path-prefix=$PWD=/src"
 cargo build --release --locked --target "$target"
 cp "target/$target/release/unnest" "$out/$bin"

@@ -39,6 +39,19 @@ class Cli(unittest.TestCase):
         self.assertFalse(list(self.root.glob(".unnest-tmp-*")))
         return log
 
+    def test_update_command(self):
+        version = self.cli("--version").split()[1]
+        self.assertIn("--version", self.cli("update", "--help"))
+        self.assertIn("새 버전이 없습니다", self.cli("update", "--version", "v" + version))
+        self.cli("update", "--version", "v0.0.0", code=1)
+        self.cli("update", "--version", "../bad", code=2)
+        self.assertFalse(list(self.root.iterdir()))
+        sub = self.root / "update"
+        sub.mkdir()
+        write_zip(sub / "file.zip", ["abc"])
+        self.cli("./update")
+        self.assertEqual((sub / "file/abc").read_bytes(), b"sample")
+
     def test_layout(self):
         for name, src, dst in [
             ("A", ["001.jpg", "002.jpg"], ["001.jpg", "002.jpg"]),

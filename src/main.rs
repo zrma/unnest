@@ -1,5 +1,6 @@
 mod names;
 mod plan;
+mod update;
 use anyhow::{Context, Result, bail, ensure};
 use clap::Parser;
 use rustix::fs::{CWD, RenameFlags, renameat_with, statvfs};
@@ -18,9 +19,12 @@ const GIB: u64 = 1 << 30;
 #[derive(Parser)]
 #[command(
     version,
+    args_conflicts_with_subcommands = true,
     about = "ZIP을 원본 옆에 압축 파일명으로 정리합니다. 기존 결과는 건드리지 않습니다."
 )]
 struct Args {
+    #[command(subcommand)]
+    command: Option<Action>,
     /// ZIP 하나 또는 ZIP이 있는 폴더
     #[arg(default_value = ".")]
     path: PathBuf,
@@ -40,6 +44,13 @@ struct Args {
     #[arg(short, long)]
     verbose: bool,
 }
+
+#[derive(clap::Subcommand)]
+enum Action {
+    /// GitHub Releases에서 현재 실행 파일 업데이트
+    Update(update::Options),
+}
+
 fn is_zip(path: &Path) -> bool {
     path.extension()
         .is_some_and(|x| x.eq_ignore_ascii_case("zip"))
@@ -192,6 +203,10 @@ fn run_one(path: &Path, args: &Args) -> Result<bool> {
 
 fn run() -> Result<ExitCode> {
     let args = Args::parse();
+    if let Some(Action::Update(options)) = args.command {
+        update::run(options)?;
+        return Ok(ExitCode::SUCCESS);
+    }
     let archives = scan(&args)?;
     if archives.is_empty() {
         bail!("ZIP 파일이 없습니다")

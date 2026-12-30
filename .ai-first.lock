@@ -39,7 +39,7 @@
     ".ai-first/vcs.py": "9199415217f89a15862fb2082cde8c8cc1fd79a55557371aa6fe3881e9b7876f",
     ".ai-first/verify.py": "75a14a74d12c481385c047e91dc07acd92705bc90e77db4c9a508968ea28d840",
     "AGENTS.md": "4e4c56b1ce56a396266ff320d80257d17a9afc4bfc7de5a7deed99316de53bda",
-    "docs/agent-harness.md": "9729a665ad8a2be223f9a8b2a5007f044901ea8514071f70fd2c2a4aad6372bb"
+    "docs/agent-harness.md": "c892049a16443bc9baec6833db87edee68ffe8b78315ec3619ad5af9d463bceb"
   },
   "profiles": [
     "vcs-jj",
@@ -52,7 +52,7 @@
     ".ai-first.toml": "a6b7dea4d9bc73858543590f6a6ba1a28eb2c7906290449d37786127aff97f9f",
     ".ai-first/overlays/agents-first-read.md": "d091e9fc8efee28aa99f3e03edf1365867f9a56c04a8a4854ba2aaad9473902c",
     ".ai-first/overlays/agents-project.md": "f9db618015f2b106b5532b5ff74cef85d757edec246a0fcc3fc2c435c359ea48",
-    ".ai-first/overlays/harness-project.md": "a8166fd24aa5417bbe974e922539dfc6c82a4e69c280df511176ad791a6eac17",
+    ".ai-first/overlays/harness-project.md": "4f4767b60999c2adefafe8cbab10a50b1733e5d80d8213355d8ac806d169ef3e",
     ".ai-first/verification.toml": "65d2765c76c1abac6fce956f6422e3310c5f3de8d2e9863c66e4db81d3a2a14b"
   },
   "schema_version": 1
